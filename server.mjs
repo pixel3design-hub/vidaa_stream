@@ -164,7 +164,8 @@ async function liveProxy(req, res, q) {
       return json(res, 502, { error: `CDN interrotto: ${e.message}` });
     }
     const body = text.trimStart().startsWith('#EXTM3U') ? rewritePlaylist(text, base, referer) : text;
-    res.writeHead(200, { 'content-type': 'application/vnd.apple.mpegurl', 'cache-control': 'no-store' });
+    const tipo = q.get('ct') === 'x' ? 'application/x-mpegURL' : 'application/vnd.apple.mpegurl';
+    res.writeHead(200, { 'content-type': tipo, 'cache-control': 'no-store' });
     res.end(body);
     return;
   }

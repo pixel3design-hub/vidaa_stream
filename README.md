@@ -55,7 +55,7 @@ L'immagine sta su GitHub Packages. Gli esempi qui sotto usano il tag di versione
 esattamente cosa scarichi:
 
 ```bash
-docker pull ghcr.io/pixel3design-hub/vidaa-stream:0.8.3
+docker pull ghcr.io/pixel3design-hub/vidaa-stream:0.8.4
 ```
 
 Esistono anche `:latest` e `:sha-<7>`. `latest` punta all'ultima release, quindi cambia solo
@@ -169,7 +169,7 @@ passa da ~0,5 s (pagina intera scaricata dal sito) a ~3 ms.
 Il `docker-compose.yml` del repo tira già l'immagine da GitHub Packages:
 
 ```bash
-docker compose up -d            # immagine ghcr.io/pixel3design-hub/vidaa-stream:0.8.3
+docker compose up -d            # immagine ghcr.io/pixel3design-hub/vidaa-stream:0.8.4
 ```
 
 Monta `./data` (o la tua cartella condivisa) su `/data` ed espone la 8099. Su UGOS apri
@@ -260,7 +260,7 @@ docker run --rm -it \
   -p 53:53/udp -p 443:443/tcp \
   -e HOST_IP=192.168.1.20 \
   -e APP_URL=http://192.168.1.20:8099/tv \
-  ghcr.io/pixel3design-hub/vidaa-stream:0.8.3 \
+  ghcr.io/pixel3design-hub/vidaa-stream:0.8.4 \
   node installer/tv-install.mjs
 ```
 
@@ -314,7 +314,7 @@ docker run -d --name vidaa-stream \
   -p 8099:8099 -p 8443:8443 \
   -e TLS_KEY=/certs/nas.key -e TLS_CERT=/certs/nas.crt \
   -v "$PWD/certs:/certs:ro" -v "$PWD/data:/data" \
-  ghcr.io/pixel3design-hub/vidaa-stream:0.8.3
+  ghcr.io/pixel3design-hub/vidaa-stream:0.8.4
 ```
 
 Poi installa l'app puntando a `https://<ip>:8443/tv`: con gli script è `APP_URL=https://...`,
@@ -376,6 +376,26 @@ Differenze rispetto a `/tv`, tutte per compatibilità:
   finestra di scelta come su `/tv`);
 - legge `/config` come l'altra pagina: barra o tempo, angolo, colore e trasparenza;
 - ha il pulsante Novità e accetta `/samsung?series=<slug>&ep=<n>` da `/news`.
+
+### Streaming su Tizen vecchi
+
+Su Tizen 2.x (firmware 1360 e 1400) l'HLS dentro `<video>` spesso non parte e `canPlayType` risponde
+`maybe` anche quando poi fallisce, quindi non ci si può fidare. La pagina prova in ordine, con un
+watchdog di 9 secondi per tentativo:
+
+1. hls.js, se c'è `MediaSource`;
+2. HLS "nativo" con `application/vnd.apple.mpegurl`;
+3. HLS "nativo" con `application/x-mpegURL` (il proxy accetta `&ct=x` per servire quel tipo);
+4. nessuno dei tre: **scarica e guarda**. Il NAS mette in coda l'episodio, la pagina mostra la
+   percentuale e apre l'MP4 locale appena è pronto.
+
+Il quarto passo è quello che funziona quasi sempre su queste TV: un MP4 H.264/AAC servito con
+Range è la cosa più compatibile che esista.
+
+Se una TV non riproduce, `http://<host>:8099/samsung?debug=1` mostra in alto a sinistra cosa vede
+il browser: user agent, presenza di `MediaSource`, risposte di `canPlayType`, `readyState`,
+`networkState`, codice di errore e tentativo in corso. Con quelle righe si capisce in un colpo se
+manca il decoder o se è il flusso a non arrivare.
 
 `tests/samsung-compat.test.mjs` controlla che nella pagina non rientrino sintassi ES6+ o CSS
 incompatibili: se qualcuno modifica `/samsung` con le abitudini di `/tv`, i test lo dicono. Lo

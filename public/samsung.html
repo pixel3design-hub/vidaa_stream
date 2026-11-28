@@ -49,6 +49,9 @@
   #prog[data-mode="time"] #ptime, #prog[data-mode="both"] #ptime { display: block; }
   #prog[data-mode="bar"] #ptime { display: none; }
   #msg { position: absolute; left: 0; right: 0; top: 45%; text-align: center; color: #9fb0c8; display: none; }
+  #dbg { position: absolute; left: 16px; top: 16px; margin: 0; max-width: 46%; font: 13px/1.35 monospace;
+         color: #9fffd0; background: rgba(0,0,0,.55); padding: 8px 10px; border-radius: 6px;
+         display: none; white-space: pre-wrap; }
 </style>
 </head>
 <body>
@@ -82,6 +85,7 @@
 
 <div id="player" class="screen">
   <video id="video" playsinline controls></video>
+  <pre id="dbg"></pre>
   <div id="prog" class="bl" data-mode="bar">
     <div id="bar"><div id="fill"></div></div>
     <div id="ptime">0:00 / 0:00</div>
@@ -382,6 +386,19 @@
     m.textContent = t;
     m.style.display = 'block';
   }
+  function pulisciMsg() {
+    var m = $('#msg');
+    m.style.display = 'none';
+    m.textContent = '';
+  }
+
+  // ?debug=1 mostra cosa vede il browser: serve quando una TV non riproduce
+  var DEBUG = location.search.indexOf('debug=1') >= 0;
+  function debug(t) {
+    if (!DEBUG) return;
+    var d = document.getElementById('dbg');
+    if (d) d.textContent += t + '\n';
+  }
 
   function hud(t) {
     var h = $('#hud');
@@ -392,6 +409,7 @@
 
   function play(n, pos) {
     var v = $('#video');
+    v._liveSrc = null; // è un file locale: niente tentativi di streaming
     playing = { slug: current.slug, ep: n };
     $('#msg').style.display = 'none';
     $('#msg').textContent = '';
@@ -411,36 +429,76 @@
     hud('▶ ' + fmt(v.currentTime));
   }
 
-  function avviaHls(src) {
+  /* ---- streaming: tentativi in ordine, poi "scarica e guarda" ----
+     Su Tizen 2.4 (fw 1360) l'HLS nel <video> spesso non parte e hls.js dipende da MSE:
+     si prova tutto, e se nessuno regge si scarica l'episodio e si apre l'MP4 locale. */
+  var tentativi = [];
+  var indiceTentativo = 0;
+  var watchdog = null;
+
+  function avviaHls(src, cb) {
     var v = $('#video');
-    if (window.Hls && window.Hls.isSupported()) {
-      stopHls();
-      hls = new window.Hls({ enableWorker: false });
-      hls.on(window.Hls.Events.ERROR, function (_, d) {
-        if (d && d.fatal) mostraMsg('Streaming interrotto (' + d.details + ')');
-      });
-      hls.loadSource(src);
-      hls.attachMedia(v);
-      hls.on(window.Hls.Events.MEDIA_ATTACHED, function () { v.play(); });
-      v.play();
-      $('#msg').style.display = 'none';
-      $('#msg').textContent = '';
-      return true;
+    if (!window.Hls || !window.Hls.isSupported()) {
+      if (cb) cb(false);
+      return false;
     }
-    caricaScript('/hls.js', function () {
-      if (!window.Hls || !window.Hls.isSupported()) {
-        mostraMsg('Questo browser non sa riprodurre HLS');
-        return;
-      }
-      avviaHls(src);
+    stopHls();
+    hls = new window.Hls({ enableWorker: false });
+    hls.on(window.Hls.Events.ERROR, function (_, d) {
+      if (d && d.fatal && cb) cb(false);
     });
-    return false;
+    hls.loadSource(src);
+    hls.attachMedia(v);
+    v.play();
+    pulisciMsg();
+    if (cb) cb(true);
+    return true;
+  }
+
+  function caricaHlsPoi(fn) {
+    if (window.Hls) return fn();
+    caricaScript('/hls.js', function () { fn(); });
+  }
+
+  function tentaNativo(src, mime) {
+    var v = $('#video');
+    v.removeAttribute('src');
+    v.load();
+    v.src = src;
+    if (mime) v.setAttribute('type', mime);
+    v.play();
+  }
+
+  function prossimoTentativo() {
+    var v = $('#video');
+    clearTimeout(watchdog);
+    if (indiceTentativo >= tentativi.length) return scaricaEGuarda();
+    var t = tentativi[indiceTentativo++];
+    debug('tentativo ' + t);
+
+    if (t === 'mp4') {
+      tentaNativo(v._liveSrc);
+    } else if (t === 'hlsjs') {
+      caricaHlsPoi(function () {
+        avviaHls(v._liveSrc, function (ok) { if (!ok) prossimoTentativo(); });
+      });
+    } else if (t === 'nativo-vnd') {
+      tentaNativo(v._liveSrc, 'application/vnd.apple.mpegurl');
+    } else if (t === 'nativo-x') {
+      var srcX = v._liveSrc + (v._liveSrc.indexOf('?') >= 0 ? '&' : '?') + 'ct=x';
+      tentaNativo(srcX, 'application/x-mpegURL');
+    }
+
+    // se dopo 9 s non ha decodificato niente, si passa al tentativo successivo
+    watchdog = setTimeout(function () {
+      if (v.readyState < 2 && v.currentTime < 1) prossimoTentativo();
+    }, 9000);
   }
 
   function playLive(n) {
     var v = $('#video');
     playing = { slug: current.slug, ep: n };
-    $('#msg').style.display = 'none';
+    pulisciMsg();
     stopHls();
     show('player');
     hud('carico lo streaming…');
@@ -448,21 +506,49 @@
     get('/api/live?slug=' + encodeURIComponent(current.slug) + '&ep=' + n, function (err, live) {
       if (err) { mostraMsg('Streaming non disponibile: ' + err); return; }
       v._liveSrc = live.src;
-      v._giaRiprovato = false;
-
-      if (live.kind === 'mp4') {
-        v.src = live.src;
-        v.play();
-      } else if (window.Hls && window.Hls.isSupported()) {
-        // MSE disponibile (Chrome, Tizen 4+): hls.js è più prevedibile dell'HLS "nativo"
-        avviaHls(live.src);
-      } else {
-        // niente MSE: si spera nell'HLS nativo del televisore (Tizen con AVPlay, Safari).
-        // Se il video va in errore, onerror riprova con hls.js dopo averlo caricato.
-        v.src = live.src;
-        v.play();
-      }
+      indiceTentativo = 0;
+      tentativi = live.kind === 'mp4'
+        ? ['mp4']
+        : ['hlsjs', 'nativo-vnd', 'nativo-x'];
       startProgress();
+      prossimoTentativo();
+    });
+  }
+
+  // ultima spiaggia: il NAS scarica l'episodio e la TV apre l'MP4 da /media
+  function scaricaEGuarda() {
+    if (!playing) return;
+    var slug = playing.slug, ep = playing.ep;
+    mostraMsg('Questa TV non riproduce lo streaming: scarico l\'episodio e lo apro appena è pronto.');
+    post('/api/download', { slug: slug, ep: ep }, function (err) {
+      if (err) { mostraMsg('Errore: ' + err); return; }
+      attendiDownload(slug, ep);
+    });
+  }
+
+  function attendiDownload(slug, ep) {
+    get('/api/library', function (err, items) {
+      if (err) { mostraMsg('Errore: ' + err); return; }
+      for (var i = 0; i < items.length; i++) {
+        if (items[i].slug !== slug) continue;
+        for (var j = 0; j < items[i].episodes.length; j++) {
+          var e = items[i].episodes[j];
+          if (e.n === ep && e.ready) {
+            pulisciMsg();
+            return play(ep, e.pos);
+          }
+        }
+      }
+      get('/api/queue', function (e2, coda) {
+        var pct = 0;
+        if (!e2 && coda) {
+          for (var k = 0; k < coda.length; k++) {
+            if (coda[k].slug === slug && coda[k].ep === ep) pct = coda[k].pct || 0;
+          }
+        }
+        mostraMsg('Scarico l\'episodio… ' + pct + '% (si apre da solo appena pronto)');
+      });
+      setTimeout(function () { attendiDownload(slug, ep); }, 3000);
     });
   }
 
@@ -556,15 +642,11 @@
   };
   $('#video').onerror = function () {
     var v = $('#video');
+    var e = v.error;
+    debug('errore video code=' + (e ? e.code : '?') + ' msg=' + (e && e.message ? e.message : '-'));
     if (!playing) return;
-    if (v._liveSrc && !v._giaRiprovato) {
-      v._giaRiprovato = true;
-      if (avviaHls(v._liveSrc)) {
-        hud('riprovo con hls.js');
-        return;
-      }
-    }
-    mostraMsg('Impossibile riprodurre (download incompleto o stream interrotto)');
+    if (v._liveSrc) return prossimoTentativo(); // streaming: si prova il tentativo dopo
+    mostraMsg('Impossibile riprodurre (download incompleto?)');
   };
 
   /* ---- bottoni indietro ---- */
@@ -599,6 +681,27 @@
   $('#back-series').onclick = function () { show(backTo === 'search' ? 'search' : 'lib'); if (backTo !== 'search') loadLibrary(); setTimeout(focusFirst, 0); };
 
   function mb(b) { return Math.round((b || 0) / 1048576) + ' MB'; }
+
+  if (DEBUG) {
+    var dbg = document.getElementById('dbg');
+    dbg.style.display = 'block';
+    var probe = document.createElement('video');
+    dbg.textContent =
+      'fw Tizen? ua=' + navigator.userAgent.slice(0, 70) + '\n' +
+      'MSE=' + (typeof window.MediaSource !== 'undefined') + '\n' +
+      'hls nativo vnd=' + JSON.stringify(probe.canPlayType('application/vnd.apple.mpegurl')) + '\n' +
+      'hls nativo x=' + JSON.stringify(probe.canPlayType('application/x-mpegURL')) + '\n' +
+      'mp4=' + JSON.stringify(probe.canPlayType('video/mp4')) + '\n';
+    setInterval(function () {
+      var v = $('#video');
+      dbg.textContent = dbg.textContent.replace(/\nstato=.*$/, '') +
+        '\nstato=rs' + v.readyState + ' ns' + v.networkState +
+        ' err' + (v.error ? v.error.code : 0) +
+        ' t' + Math.round(v.currentTime) +
+        ' dur' + Math.round(v.duration || 0) +
+        ' hls=' + (window.Hls ? window.Hls.version || 'sì' : 'no');
+    }, 1000);
+  }
 
   loadLibrary();
   setTimeout(focusFirst, 100);
