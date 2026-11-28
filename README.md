@@ -55,7 +55,7 @@ L'immagine sta su GitHub Packages. Gli esempi qui sotto usano il tag di versione
 esattamente cosa scarichi:
 
 ```bash
-docker pull ghcr.io/pixel3design-hub/vidaa-stream:0.8.4
+docker pull ghcr.io/pixel3design-hub/vidaa-stream:0.8.5
 ```
 
 Esistono anche `:latest` e `:sha-<7>`. `latest` punta all'ultima release, quindi cambia solo
@@ -169,7 +169,7 @@ passa da ~0,5 s (pagina intera scaricata dal sito) a ~3 ms.
 Il `docker-compose.yml` del repo tira già l'immagine da GitHub Packages:
 
 ```bash
-docker compose up -d            # immagine ghcr.io/pixel3design-hub/vidaa-stream:0.8.4
+docker compose up -d            # immagine ghcr.io/pixel3design-hub/vidaa-stream:0.8.5
 ```
 
 Monta `./data` (o la tua cartella condivisa) su `/data` ed espone la 8099. Su UGOS apri
@@ -260,7 +260,7 @@ docker run --rm -it \
   -p 53:53/udp -p 443:443/tcp \
   -e HOST_IP=192.168.1.20 \
   -e APP_URL=http://192.168.1.20:8099/tv \
-  ghcr.io/pixel3design-hub/vidaa-stream:0.8.4 \
+  ghcr.io/pixel3design-hub/vidaa-stream:0.8.5 \
   node installer/tv-install.mjs
 ```
 
@@ -314,7 +314,7 @@ docker run -d --name vidaa-stream \
   -p 8099:8099 -p 8443:8443 \
   -e TLS_KEY=/certs/nas.key -e TLS_CERT=/certs/nas.crt \
   -v "$PWD/certs:/certs:ro" -v "$PWD/data:/data" \
-  ghcr.io/pixel3design-hub/vidaa-stream:0.8.4
+  ghcr.io/pixel3design-hub/vidaa-stream:0.8.5
 ```
 
 Poi installa l'app puntando a `https://<ip>:8443/tv`: con gli script è `APP_URL=https://...`,
@@ -402,6 +402,27 @@ incompatibili: se qualcuno modifica `/samsung` con le abitudini di `/tv`, i test
 stesso file di test copre il parser di `/news` (`tests/news.test.mjs`, con un fixture) e la
 configurazione (`tests/config.test.mjs`): valori inventati vengono ignorati, l'opacità è limitata
 a 0-100, un file corrotto fa ripartire dai default.
+
+
+## Log
+
+Il servizio scrive su stdout con un livello scelto da `DEBUG`:
+
+| `DEBUG` | cosa esce |
+|---|---|
+| `none` | niente (resta solo la riga di avvio) |
+| `error` | errori, con il messaggio |
+| `warn` (default) | anche gli avvisi: 429 dal sito, download annullati |
+| `info` | ogni richiesta HTTP con esito e durata, avvio e fine di ogni download |
+
+```bash
+docker run -e DEBUG=info ...        # oppure DEBUG=info nel compose
+DEBUG=info node server.mjs          # senza Docker
+```
+
+La riga di avvio (`vidaa_stream (node …) log=info`) esce sempre, così nei log del container si
+capisce con che livello sta girando. Le richieste vengono loggate a `info` con
+`GET /api/search?q=naruto -> 200 120ms`.
 
 ## API
 

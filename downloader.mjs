@@ -6,6 +6,7 @@ import { dirname } from 'node:path';
 import { REFERER, UA } from './animesaturn.mjs';
 import { streams } from './streams.mjs';
 import { episodePath } from './library.mjs';
+import { log } from './log.mjs';
 
 const CONCURRENCY = Number(process.env.CONCURRENCY || 2);
 const HEADERS = `Referer: ${REFERER}\r\nUser-Agent: ${UA}\r\n`;
@@ -76,6 +77,7 @@ async function run(job) {
       return;
     }
     await mkdir(dirname(out), { recursive: true });
+    log.info(`download ${job.slug} ep ${job.ep}: avvio`);
     // un solo retry: se il CDN ha rifiutato il token la URL nuova è la cura
     for (let attempt = 0; ; attempt++) {
       try {
@@ -93,12 +95,14 @@ async function run(job) {
     procs.delete(job.key);
     if (job.state === 'cancelled') return;
     await rename(tmp, out);
+    log.info(`download ${job.slug} ep ${job.ep}: completato`);
     job.state = 'done';
     job.pct = 100;
   } catch (e) {
     procs.delete(job.key);
     await unlink(tmp).catch(() => {});
-    if (job.state === 'cancelled') return;
+    if (job.state === 'cancelled') return log.warn(`download ${job.slug} ep ${job.ep}: annullato`);
+    log.error(`download ${job.slug} ep ${job.ep}: ${e.message || e}`);
     job.state = 'error';
     job.error = String(e.message || e).slice(0, 300);
   }

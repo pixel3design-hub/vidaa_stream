@@ -21,7 +21,8 @@
           background: #151a22; border: 3px solid transparent; border-radius: 10px;
           color: inherit; text-align: left; padding: 0; overflow: hidden; }
   .card.focus, .card:focus { border-color: #4f8cff; outline: none; }
-  .card img { display: block; width: 100%; height: 300px; background: #1d2430; }
+  .card .poster { display: block; width: 100%; height: 300px; background-color: #1d2430;
+                 background-position: center top; background-repeat: no-repeat; background-size: cover; }
   .card span { display: block; padding: 6px 8px; font-size: 15px; }
   .ep { padding: 16px 4px; font-size: 20px; text-align: center; }
   .ep small { display: block; font-size: 13px; color: #8b95a7; }
@@ -232,7 +233,8 @@
           var ready = 0;
           for (var j = 0; j < s.episodes.length; j++) if (s.episodes[j].ready) ready++;
           var b = make('button', 'card',
-            '<img src="' + s.poster + '" alt=""><span>' + esc(s.title) + ' · ' + ready + '/' + s.episodes.length + '</span>');
+            '<span class="poster" style="background-image:url(\'' + s.poster + '\')"></span>' +
+            '<span>' + esc(s.title) + ' · ' + ready + '/' + s.episodes.length + '</span>');
           b.onclick = function () { openSeries(s.slug, s.title); };
           g.appendChild(b);
         })(items[i]);
@@ -285,7 +287,8 @@
       for (var i = 0; i < items.length; i++) {
         (function (it) {
           var b = make('button', 'card',
-            '<img src="' + it.poster + '" alt=""><span>' + esc(it.title) + '</span>');
+            '<span class="poster" style="background-image:url(\'' + it.poster + '\')"></span>' +
+            '<span>' + esc(it.title) + '</span>');
           b.onclick = function () { openSeries(it.slug, it.title); };
           g.appendChild(b);
         })(items[i]);

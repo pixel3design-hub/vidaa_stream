@@ -13,6 +13,7 @@ import { enqueue, queue, forget, isActive } from './downloader.mjs';
 import { streams } from './streams.mjs';
 import { planFill } from './rolling.mjs';
 import * as cfg from './config.mjs';
+import { log, livelloNome } from './log.mjs';
 
 const MAJOR = Number(process.versions.node.split('.')[0]);
 if (MAJOR < 24) {
@@ -308,14 +309,22 @@ async function route(req, res) {
 
     return json(res, 404, { error: 'not found' });
   } catch (e) {
+    log.error(`${req.method} ${url.pathname}: ${e.message || e}`);
     json(res, 500, { error: String(e.message || e) });
   }
 }
 
 await lib.load();
 await cfg.load();
-createServer(route).listen(PORT, '0.0.0.0', () => {
-  console.log(`vidaa_stream (node ${process.version}): UI http://<host>:${PORT}/  TV http://<host>:${PORT}/tv`);
+createServer((req, res) => {
+  // a DEBUG=info ogni richiesta lascia una riga con esito e durata
+  if (log && livelloNome === 'info') {
+    const inizio = Date.now();
+    res.on('finish', () => log.info(`${req.method} ${req.url} -> ${res.statusCode} ${Date.now() - inizio}ms`));
+  }
+  route(req, res);
+}).listen(PORT, '0.0.0.0', () => {
+  console.log(`vidaa_stream (node ${process.version}): UI http://<host>:${PORT}/  TV http://<host>:${PORT}/tv  log=${livelloNome}`);
   if (!TLS_KEY || !TLS_CERT) return;
   try {
     createHttpsServer(

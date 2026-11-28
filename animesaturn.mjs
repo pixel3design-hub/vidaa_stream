@@ -3,6 +3,7 @@
 // Copia ridotta di anisat_downloader/extension/sites/animesaturn.js
 import { createLimiter, retryAfterMs } from './ratelimit.mjs';
 import { createTtlCache } from './ttlcache.mjs';
+import { log } from './log.mjs';
 
 export const SITE = 'https://www.animesaturn.net';
 export const PLAY = 'https://play.saturncdn.net';
@@ -53,7 +54,7 @@ export function createHttpGet({
   limiter,
   sleep: wait = sleep,
   retries = Number(process.env.RATE_RETRIES ?? 3),
-  warn = (m) => console.warn(m),
+  warn = log.warn,
   now = Date.now,
 } = {}) {
   return async function httpGet(url, headers) {

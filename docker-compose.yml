@@ -1,6 +1,6 @@
 services:
   vidaa-stream:
-    image: ghcr.io/pixel3design-hub/vidaa-stream:0.8.4
+    image: ghcr.io/pixel3design-hub/vidaa-stream:0.8.5
     # per aggiornare: cambia il tag (o usa :latest e `docker compose pull`)
     # per compilare in locale: commenta image e usa `build: .`
     container_name: vidaa-stream
@@ -12,6 +12,8 @@ services:
     environment:
       - CONCURRENCY=2
       - TZ=Europe/Rome
+      # none | error | warn | info
+      - DEBUG=${DEBUG:-warn}
       # - TLS_KEY=/certs/nas.key
       # - TLS_CERT=/certs/nas.crt
     volumes:
@@ -25,7 +27,7 @@ services:
   #     docker compose --profile install run --rm install-tv
   install-tv:
     profiles: ["install"]
-    image: ghcr.io/pixel3design-hub/vidaa-stream:0.8.4
+    image: ghcr.io/pixel3design-hub/vidaa-stream:0.8.5
     container_name: vidaa-stream-install
     restart: "no"
     command: ["node", "installer/tv-install.mjs"]
